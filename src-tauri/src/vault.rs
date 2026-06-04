@@ -1,0 +1,216 @@
+//! Encrypted-at-rest vault.
+//!
+//! Design (from the SnipAuth brainstorm): a single random 256-bit master key is
+//! stored in the OS keychain (macOS Keychain / Windows Credential Manager /
+//! Linux Secret Service via `keyring`). The entry list is serialized to JSON and
+//! encrypted with ChaCha20-Poly1305 under that key, then written to one file in
+//! the app data dir. Secrets never touch disk in plaintext.
+
+use std::path::PathBuf;
+
+use chacha20poly1305::aead::{Aead, KeyInit};
+use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+use rand::{rngs::OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+
+use crate::error::{AppError, Result};
+use crate::otpauth::ParsedOtp;
+use crate::totp::Algorithm;
+
+const KEYCHAIN_SERVICE: &str = "dev.snipauth.vault";
+const KEYCHAIN_USER: &str = "master-key";
+/// File header: magic + format version, so we can evolve the format later.
+const MAGIC: &[u8; 9] = b"SNIPAUTH1";
+const NONCE_LEN: usize = 12;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: String,
+    pub issuer: String,
+    pub account: String,
+    pub secret: String,
+    pub algorithm: Algorithm,
+    pub digits: u32,
+    pub period: u64,
+}
+
+impl Entry {
+    pub fn from_parsed(p: ParsedOtp) -> Self {
+        Entry {
+            id: random_id(),
+            issuer: p.issuer,
+            account: p.account,
+            secret: p.secret,
+            algorithm: p.algorithm,
+            digits: p.digits,
+            period: p.period,
+        }
+    }
+}
+
+pub struct Vault {
+    path: PathBuf,
+    key: [u8; 32],
+    entries: Vec<Entry>,
+}
+
+impl Vault {
+    /// Open (or create) the vault at `path`, loading the master key from the
+    /// keychain and creating it on first run.
+    pub fn open(path: PathBuf) -> Result<Self> {
+        let key = load_or_create_key()?;
+        let entries = if path.exists() {
+            let data = std::fs::read(&path)?;
+            let plaintext = decrypt(&key, &data)?;
+            serde_json::from_slice(&plaintext)?
+        } else {
+            Vec::new()
+        };
+        Ok(Vault { path, key, entries })
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+
+    pub fn add(&mut self, entry: Entry) -> Result<Entry> {
+        self.entries.push(entry.clone());
+        self.save()?;
+        Ok(entry)
+    }
+
+    pub fn delete(&mut self, id: &str) -> Result<()> {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.id != id);
+        if self.entries.len() == before {
+            return Err(AppError::NotFound(id.to_string()));
+        }
+        self.save()
+    }
+
+    pub fn update_labels(&mut self, id: &str, issuer: String, account: String) -> Result<Entry> {
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or_else(|| AppError::NotFound(id.to_string()))?;
+        entry.issuer = issuer;
+        entry.account = account;
+        let updated = entry.clone();
+        self.save()?;
+        Ok(updated)
+    }
+
+    fn save(&self) -> Result<()> {
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let plaintext = serde_json::to_vec(&self.entries)?;
+        let data = encrypt(&self.key, &plaintext)?;
+        std::fs::write(&self.path, data)?;
+        Ok(())
+    }
+}
+
+fn load_or_create_key() -> Result<[u8; 32]> {
+    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_USER)?;
+    match entry.get_password() {
+        Ok(hex) => hex_to_key(&hex),
+        Err(keyring::Error::NoEntry) => {
+            let mut key = [0u8; 32];
+            OsRng.fill_bytes(&mut key);
+            entry.set_password(&key_to_hex(&key))?;
+            Ok(key)
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn encrypt(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>> {
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.fill_bytes(&mut nonce);
+    let ciphertext = cipher
+        .encrypt(Nonce::from_slice(&nonce), plaintext)
+        .map_err(|_| AppError::Crypto)?;
+    let mut out = Vec::with_capacity(MAGIC.len() + NONCE_LEN + ciphertext.len());
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ciphertext);
+    Ok(out)
+}
+
+fn decrypt(key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>> {
+    let header = MAGIC.len() + NONCE_LEN;
+    if data.len() < header || &data[..MAGIC.len()] != MAGIC {
+        return Err(AppError::Crypto);
+    }
+    let nonce = &data[MAGIC.len()..header];
+    let ciphertext = &data[header..];
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
+    cipher
+        .decrypt(Nonce::from_slice(nonce), ciphertext)
+        .map_err(|_| AppError::Crypto)
+}
+
+fn random_id() -> String {
+    let mut bytes = [0u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    key_to_hex(&bytes)
+}
+
+fn key_to_hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+fn hex_to_key(hex: &str) -> Result<[u8; 32]> {
+    let hex = hex.trim();
+    if hex.len() != 64 {
+        return Err(AppError::Crypto);
+    }
+    let mut key = [0u8; 32];
+    for (i, slot) in key.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| AppError::Crypto)?;
+    }
+    Ok(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypt_decrypt_round_trip() {
+        let mut key = [0u8; 32];
+        OsRng.fill_bytes(&mut key);
+        let plaintext = b"the quick brown fox";
+        let blob = encrypt(&key, plaintext).unwrap();
+        assert_eq!(&blob[..MAGIC.len()], MAGIC);
+        assert_eq!(decrypt(&key, &blob).unwrap(), plaintext);
+    }
+
+    #[test]
+    fn wrong_key_fails_to_decrypt() {
+        let mut key = [0u8; 32];
+        OsRng.fill_bytes(&mut key);
+        let blob = encrypt(&key, b"secret").unwrap();
+        let mut other = key;
+        other[0] ^= 0xff;
+        assert!(decrypt(&other, &blob).is_err());
+    }
+
+    #[test]
+    fn hex_round_trips() {
+        let mut key = [0u8; 32];
+        OsRng.fill_bytes(&mut key);
+        assert_eq!(hex_to_key(&key_to_hex(&key)).unwrap(), key);
+    }
+}

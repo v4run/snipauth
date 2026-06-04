@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.superpowers/
+
+# build artifacts
+tsconfig.tsbuildinfo
+
+# Rust / Tauri
+/src-tauri/target
+/src-tauri/gen
