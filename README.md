@@ -44,7 +44,9 @@ src-tauri/              Rust backend
     capture.rs          screen capture + QR decode
     commands.rs         IPC commands + DTOs
     lib.rs / main.rs    app assembly
-  tauri.conf.json, capabilities/default.json, icons/
+  tauri.conf.json, capabilities/default.json
+  icons/              icon set + app-icon.svg / tray-template.svg sources
+scripts/render-icons.mjs  SVG -> raster icon assets (resvg)
 ```
 
 The frontend runs two ways. In a **plain browser** (`npm run dev`) there is no
@@ -73,6 +75,22 @@ npm run tauri build
 npm run format                            # Prettier — frontend (ts/tsx/css/json)
 npm run format:check                      # verify without writing
 cargo fmt --manifest-path src-tauri/Cargo.toml   # rustfmt — backend
+```
+
+### Icons
+
+The icons come from SVG sources in `src-tauri/icons/` (a Claude Design handoff:
+a QR finder-pattern framed by snip-marquee corner brackets):
+
+- `app-icon.svg` — full-color app icon master
+- `tray-template.svg` — monochrome menu-bar template (black + alpha; macOS
+  recolors it for light/dark via `icon_as_template`)
+
+Regenerate the raster assets after editing a source:
+
+```bash
+node scripts/render-icons.mjs               # SVG -> _app-icon-1024.png + tray-template.png
+npm run tauri icon src-tauri/icons/_app-icon-1024.png   # regenerates the .icns/.ico/PNG set
 ```
 
 ### Distributables
@@ -152,8 +170,11 @@ hotkey keep working in the background. Quit via the tray's **Quit** or **⌘Q**.
 
 `list_entries` · `add_otpauth` · `add_manual` · `delete_entry` ·
 `update_labels` · `generate_code` · `generate_all` · `decode_uri` ·
-`capture_qr` · `get_settings` · `set_settings` · `copy_code` ·
+`get_settings` · `set_settings` · `copy_code` ·
 `start_capture` · `cancel_capture` · `frozen_shot` · `submit_capture`
+
+A startup error overlay surfaces frontend render errors in the window instead of
+a blank screen.
 
 ## Status
 
@@ -166,6 +187,7 @@ Feature-complete for v1:
 - **Global hotkey** (⌘⇧9)
 - **System tray + menu** with live, clickable recent codes
 - **Menu-bar-only app** (no dock icon) with close-to-hide
+- **Snip-marquee + QR icon** — app icon + adaptive menu-bar template
 - **Clipboard auto-clear**
 - **Settings persistence**
 - **Packaged** distributables via `tauri build` (`.app` + `.dmg` on macOS)
