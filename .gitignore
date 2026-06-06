@@ -11,3 +11,6 @@ tsconfig.tsbuildinfo
 # Rust / Tauri
 /src-tauri/target
 /src-tauri/gen
+
+# rendered icon intermediate (regenerate via scripts/render-icons.mjs)
+src-tauri/icons/_app-icon-1024.png
