@@ -111,6 +111,7 @@ pub fn run() {
             commands::capture_qr,
             commands::get_settings,
             commands::set_settings,
+            commands::report_js_error,
             commands::copy_code,
             commands::start_capture,
             commands::cancel_capture,
@@ -184,9 +185,12 @@ fn build_tray(app: &tauri::AppHandle, recent_items: &[MenuItem<Wry>]) -> tauri::
             }
         });
 
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
+    // Monochrome template icon: macOS auto-tints it for light/dark menu bars.
+    let tray_icon = tauri::image::Image::from_bytes(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/icons/tray-template.png"
+    )))?;
+    tray = tray.icon(tray_icon).icon_as_template(true);
     tray.build(app)?;
     Ok(())
 }

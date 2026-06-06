@@ -16,9 +16,11 @@ export function CodeText({ value, splitClass = "sp" }: { value: string; splitCla
 }
 
 export function Badge({ issuer, className }: { issuer: string; className?: string }) {
+  // Issuer can be empty (an otpauth URI may omit it) — never index into "".
+  const initial = (issuer?.trim()?.charAt(0) || "?").toUpperCase();
   return (
     <div className={"badge " + (className || "")} style={{ background: badgeColor(issuer) }}>
-      {issuer[0].toUpperCase()}
+      {initial}
     </div>
   );
 }

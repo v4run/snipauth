@@ -90,6 +90,8 @@ pub fn generate(
     algo: Algorithm,
     digits: u32,
 ) -> String {
+    // Clamp to a sane range: 10^digits must fit in u32, and 0 digits is meaningless.
+    let digits = digits.clamp(1, 9);
     let counter = unix_time / period.max(1);
     let code = hotp(secret, counter, algo, digits);
     format!("{:0width$}", code, width = digits as usize)
@@ -162,6 +164,16 @@ mod tests {
         // A code that needs leading zeros must keep its width.
         let code = generate(SEED_SHA1, 1111111109, 30, Algorithm::Sha1, 6);
         assert_eq!(code.len(), 6);
+    }
+
+    #[test]
+    fn pathological_digit_counts_do_not_panic() {
+        // A malformed otpauth URI could specify absurd digit counts; clamp them
+        // instead of overflowing 10^digits.
+        for d in [0u32, 10, 20, u32::MAX] {
+            let code = generate(SEED_SHA1, 59, 30, Algorithm::Sha1, d);
+            assert!(!code.is_empty() && code.len() <= 9);
+        }
     }
 
     #[test]

@@ -202,7 +202,21 @@ pub fn generate_all(state: State<AppState>) -> Result<Vec<CodeDto>> {
         .vault
         .lock()
         .map_err(|_| AppError::Other("vault lock poisoned".into()))?;
-    vault.entries().iter().map(|e| code_for(e, now)).collect()
+    // A single unusable entry must not blank the whole list — fall back to a
+    // placeholder code for any that fail to generate.
+    Ok(vault
+        .entries()
+        .iter()
+        .map(|e| {
+            code_for(e, now).unwrap_or_else(|_| CodeDto {
+                id: e.id.clone(),
+                code: "------".into(),
+                display: "------".into(),
+                remaining: 0,
+                frac: 0.0,
+            })
+        })
+        .collect())
 }
 
 #[tauri::command]
@@ -279,6 +293,13 @@ pub fn get_settings(state: State<AppState>) -> Result<Settings> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(e.into()),
     }
+}
+
+/// Diagnostic: the frontend reports startup JS errors here so they land in
+/// stderr (otherwise a render error is invisible from outside the webview).
+#[tauri::command]
+pub fn report_js_error(message: String) {
+    eprintln!("[snipauth-js] {message}");
 }
 
 #[tauri::command]
@@ -548,37 +569,47 @@ pub fn submit_capture(
     };
     let frozen_mode = state.frozen.lock().map(|s| !s.is_empty()).unwrap_or(false);
 
-    let decoded = if frozen_mode {
-        let shots = state
-            .frozen
-            .lock()
-            .map_err(|_| AppError::Other("frozen lock poisoned".into()))?;
-        capture::decode_region(&shots, region)
-    } else {
+    if !frozen_mode {
         // Hide our overlays so they aren't in the screenshot; let the compositor
-        // repaint, then grab a fresh frame.
+        // repaint before grabbing a fresh frame.
         set_overlays_visible(&app, false);
         std::thread::sleep(Duration::from_millis(120));
-        capture::capture_all().and_then(|shots| capture::decode_region(&shots, region))
-    };
+    }
 
-    let uri = match decoded {
-        Ok(uri) => uri,
+    // Decode → parse → validate the secret, so we never store an entry that
+    // can't generate codes. Any failure here must restore the overlays.
+    let decoded = (|| -> Result<Entry> {
+        let uri = if frozen_mode {
+            let shots = state
+                .frozen
+                .lock()
+                .map_err(|_| AppError::Other("frozen lock poisoned".into()))?;
+            capture::decode_region(&shots, region)?
+        } else {
+            let shots = capture::capture_all()?;
+            capture::decode_region(&shots, region)?
+        };
+        let parsed = otpauth::parse(&uri)?;
+        totp::decode_secret(&parsed.secret)?; // reject invalid Base32 secrets
+        Ok(Entry::from_parsed(parsed))
+    })();
+
+    let entry = match decoded {
+        Ok(entry) => entry,
         Err(e) => {
             if !frozen_mode {
-                set_overlays_visible(&app, true); // restore for retry
+                set_overlays_visible(&app, true); // restore so the overlay can show the error
             }
             return Err(e);
         }
     };
 
-    let parsed = otpauth::parse(&uri)?;
-    let entry = {
+    let dto = {
         let mut vault = state
             .vault
             .lock()
             .map_err(|_| AppError::Other("vault lock poisoned".into()))?;
-        vault.add(Entry::from_parsed(parsed))?
+        EntryDto::from(&vault.add(entry)?)
     };
     if let Ok(mut slot) = state.frozen.lock() {
         slot.clear();
@@ -589,7 +620,7 @@ pub fn submit_capture(
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
         let _ = main.emit("vault-changed", ());
     }
-    Ok(EntryDto::from(&entry))
+    Ok(dto)
 }
 
 // ---- Tray ----------------------------------------------------------------
