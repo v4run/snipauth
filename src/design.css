@@ -617,7 +617,7 @@
 .sa-hero .h-account {
   font-size: 13px;
   color: var(--text-muted);
-  margin-top: -8px;
+  margin-top: 3px;
 }
 .sa-hero .h-code {
   font-family: var(--font-mono);
