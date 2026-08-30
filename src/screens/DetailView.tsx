@@ -2,6 +2,7 @@
  * Code + entry data are supplied by useVault() via props. */
 
 import { useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import type { Theme } from "../lib/data";
 import type { UiCode, UiEntry } from "../lib/runtime";
 import { Badge, CodeText } from "../lib/primitives";
@@ -27,6 +28,7 @@ export function DetailView({
 }) {
   const e = entry;
   const [revealed, setRevealed] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [issuer, setIssuer] = useState(e.issuer);
@@ -141,6 +143,36 @@ export function DetailView({
                 <Icon name={copied === "uri" ? "check" : "copy"} size={16} />
               </button>
             </div>
+          </div>
+
+          <div className="sa-field">
+            <div className="lbl">Transfer · scan to add on another device</div>
+            <button
+              className="sa-btn"
+              style={{ width: "100%" }}
+              onClick={() => setShowQr((v) => !v)}
+            >
+              <Icon name={showQr ? "eyeOff" : "qr"} size={16} />{" "}
+              {showQr ? "Hide QR code" : "Show QR code"}
+            </button>
+            {showQr && (
+              <div className="sa-qr">
+                <div className="sa-qr-card">
+                  <QRCodeSVG
+                    value={uri}
+                    size={188}
+                    level="M"
+                    marginSize={2}
+                    bgColor="#ffffff"
+                    fgColor="#14171d"
+                  />
+                </div>
+                <div className="sa-qr-warn">
+                  <Icon name="shield" size={14} /> Anyone who scans this gets full access to this
+                  account — only show it to a device you trust.
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
