@@ -728,6 +728,22 @@
 .sa-readout .val.faint {
   color: var(--text-faint);
 }
+/* wrapping variant — show a long value (e.g. the otpauth URI) in full */
+.sa-readout.wrap {
+  align-items: flex-start;
+}
+.sa-readout .val.wrap {
+  display: block;
+  height: auto;
+  min-height: 38px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-all;
+  padding: 9px 12px;
+  line-height: 1.55;
+  user-select: text;
+}
 .sa-mini {
   flex: 0 0 auto;
   height: 38px;

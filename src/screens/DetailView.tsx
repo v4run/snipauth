@@ -135,8 +135,8 @@ export function DetailView({
 
           <div className="sa-field">
             <div className="lbl">otpauth:// URI · read-only</div>
-            <div className="sa-readout">
-              <span className="val">{uri}</span>
+            <div className="sa-readout wrap">
+              <span className="val wrap">{uri}</span>
               <button className="sa-mini" title="Copy URI" onClick={() => flash("uri", uri)}>
                 <Icon name={copied === "uri" ? "check" : "copy"} size={16} />
               </button>
