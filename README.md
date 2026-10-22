@@ -9,6 +9,17 @@ Built with **Tauri v2** (Rust backend + React/TypeScript frontend). Secrets are
 encrypted at rest with ChaCha20-Poly1305 under a master key held in the OS
 keychain; codes are generated per **RFC 6238**.
 
+## Install
+
+macOS, via [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask v4run/tap/snipauth
+```
+
+Or download the `.dmg` from
+[Releases](https://github.com/v4run/snipauth/releases).
+
 ## Stack
 
 | Layer         | Tech                                           |
@@ -104,10 +115,26 @@ npm run tauri icon src-tauri/icons/_app-icon-1024.png   # regenerates the .icns/
 | Windows  | `msi/*.msi`, `nsis/*-setup.exe`                           |
 | Linux    | `deb/*.deb`, `rpm/*.rpm`, `appimage/*.AppImage`           |
 
-Builds are **unsigned** by default. For distribution, configure code signing /
+Builds are **ad-hoc signed** on macOS (not notarized). For distribution, configure code signing /
 notarization (macOS: a Developer ID + `tauri.conf.json > bundle.macOS`;
 Windows: a code-signing cert). The standalone `SnipAuth.app` runs locally as-is
 (Gatekeeper may require right-click → Open the first time).
+
+### Releasing
+
+Bump `version` in `src-tauri/tauri.conf.json` (and `package.json` /
+`src-tauri/Cargo.toml`), commit, then push a matching tag:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` builds a universal (Intel + Apple Silicon)
+`.dmg`, publishes the GitHub Release, and renders
+`packaging/homebrew/snipauth.rb.tmpl` into
+[v4run/homebrew-tap](https://github.com/v4run/homebrew-tap) with the new version
+and sha256. It needs a `HOMEBREW_TAP_TOKEN` repo secret with push access to the
+tap.
 
 ### Backend tests
 

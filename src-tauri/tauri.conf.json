@@ -33,6 +33,9 @@
     "shortDescription": "Desktop TOTP authenticator with screen-region QR capture",
     "longDescription": "SnipAuth is a cross-platform desktop two-factor authenticator. Capture a QR code from any part of your screen to add a TOTP entry; secrets are encrypted at rest with a key held in the OS keychain.",
     "copyright": "© 2026 Varun Vasan V",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

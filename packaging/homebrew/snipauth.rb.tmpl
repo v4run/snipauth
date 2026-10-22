@@ -1,0 +1,38 @@
+# Rendered by .github/workflows/release.yml into v4run/homebrew-tap — edit the
+# template in the snipauth repo, not the generated Casks/snipauth.rb.
+cask "snipauth" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+
+  url "https://github.com/v4run/snipauth/releases/download/v#{version}/SnipAuth_#{version}_universal.dmg"
+  name "SnipAuth"
+  desc "TOTP authenticator with screen-region QR capture"
+  homepage "https://github.com/v4run/snipauth"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on :macos
+
+  app "SnipAuth.app"
+
+  # The app is not notarized yet; drop the quarantine flag so Gatekeeper
+  # doesn't block the first launch.
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args:           ["-dr", "com.apple.quarantine", "{{appdir}}/SnipAuth.app"],
+        writable_paths: ["SnipAuth.app"],
+        writable_base:  :appdir
+  end
+
+  uninstall quit: "dev.snipauth.app"
+
+  # NOTE: the vault master key lives in the login keychain and is not removed.
+  zap trash: [
+    "~/Library/Application Support/dev.snipauth.app",
+    "~/Library/Caches/dev.snipauth.app",
+    "~/Library/WebKit/dev.snipauth.app",
+  ]
+end

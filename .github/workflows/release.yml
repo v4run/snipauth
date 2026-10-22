@@ -1,0 +1,83 @@
+name: Release
+
+# Push a tag matching the app version (e.g. v0.1.0) to build a universal macOS
+# dmg, publish it as a GitHub Release, and bump the Homebrew cask.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches app version
+        run: |
+          app_version=$(jq -r .version src-tauri/tauri.conf.json)
+          if [ "v$app_version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match tauri.conf.json version $app_version"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: SnipAuth ${{ github.ref_name }}
+          releaseDraft: false
+          args: --target universal-apple-darwin
+
+  update-tap:
+    needs: build-macos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Hash release dmg
+        id: dmg
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern '*_universal.dmg' --dir dl
+          echo "sha256=$(sha256sum dl/*.dmg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: v4run/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Render and push cask
+        env:
+          SHA256: ${{ steps.dmg.outputs.sha256 }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p tap/Casks
+          sed -e "s/__VERSION__/$version/" -e "s/__SHA256__/$SHA256/" \
+            packaging/homebrew/snipauth.rb.tmpl > tap/Casks/snipauth.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/snipauth.rb
+          git commit -m "snipauth $version"
+          git push
