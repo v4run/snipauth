@@ -105,6 +105,7 @@ pub fn run() {
             commands::add_manual,
             commands::delete_entry,
             commands::update_labels,
+            commands::reorder_entries,
             commands::generate_code,
             commands::generate_all,
             commands::decode_uri,

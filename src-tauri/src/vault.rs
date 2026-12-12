@@ -105,6 +105,12 @@ impl Vault {
         Ok(updated)
     }
 
+    /// Reorder entries to match `ids` (the user's drag order) and persist.
+    pub fn reorder(&mut self, ids: &[String]) -> Result<()> {
+        apply_order(&mut self.entries, ids);
+        self.save()
+    }
+
     fn save(&self) -> Result<()> {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -114,6 +120,19 @@ impl Vault {
         std::fs::write(&self.path, data)?;
         Ok(())
     }
+}
+
+/// Put entries in the order `ids` gives. Unknown or repeated ids are ignored,
+/// and entries `ids` doesn't mention keep their relative order at the end, so
+/// a stale order from the UI can never drop an entry.
+fn apply_order(entries: &mut Vec<Entry>, ids: &[String]) {
+    let mut rest = std::mem::take(entries);
+    for id in ids {
+        if let Some(pos) = rest.iter().position(|e| &e.id == id) {
+            entries.push(rest.remove(pos));
+        }
+    }
+    entries.append(&mut rest);
 }
 
 fn load_or_create_key() -> Result<[u8; 32]> {
@@ -205,6 +224,44 @@ mod tests {
         let mut other = key;
         other[0] ^= 0xff;
         assert!(decrypt(&other, &blob).is_err());
+    }
+
+    fn entry(id: &str) -> Entry {
+        Entry {
+            id: id.into(),
+            issuer: id.into(),
+            account: String::new(),
+            secret: "JBSWY3DPEHPK3PXP".into(),
+            algorithm: Algorithm::Sha1,
+            digits: 6,
+            period: 30,
+        }
+    }
+
+    fn ids(entries: &[Entry]) -> Vec<&str> {
+        entries.iter().map(|e| e.id.as_str()).collect()
+    }
+
+    #[test]
+    fn apply_order_follows_given_ids() {
+        let mut list = vec![entry("a"), entry("b"), entry("c")];
+        apply_order(&mut list, &["c".into(), "a".into(), "b".into()]);
+        assert_eq!(ids(&list), ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn apply_order_keeps_unlisted_entries_at_the_end() {
+        // e.g. an entry added by a capture while the list was being dragged
+        let mut list = vec![entry("a"), entry("b"), entry("c"), entry("d")];
+        apply_order(&mut list, &["b".into(), "a".into()]);
+        assert_eq!(ids(&list), ["b", "a", "c", "d"]);
+    }
+
+    #[test]
+    fn apply_order_ignores_unknown_and_duplicate_ids() {
+        let mut list = vec![entry("a"), entry("b")];
+        apply_order(&mut list, &["x".into(), "b".into(), "b".into(), "a".into()]);
+        assert_eq!(ids(&list), ["b", "a"]);
     }
 
     #[test]

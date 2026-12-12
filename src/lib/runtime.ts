@@ -36,6 +36,8 @@ export interface VaultApi {
   addManual: (e: UiEntry) => Promise<void>;
   remove: (id: string) => Promise<void>;
   updateLabels: (id: string, issuer: string, account: string) => Promise<void>;
+  /** Persist a new top-to-bottom order of entry ids. */
+  reorder: (ids: string[]) => Promise<void>;
   refresh: () => void;
 }
 
@@ -199,6 +201,27 @@ export function useVault(): VaultApi {
     [live],
   );
 
+  const reorder = useCallback(
+    async (ids: string[]) => {
+      const sort = (list: UiEntry[]) => {
+        const rank = new Map(ids.map((id, i) => [id, i]));
+        const at = (e: UiEntry) => rank.get(e.id) ?? ids.length; // unlisted stay last
+        return [...list].sort((a, b) => at(a) - at(b));
+      };
+      if (live) {
+        setLiveEntries(sort); // optimistic, so the dropped row doesn't jump back
+        try {
+          await backend.reorderEntries(ids);
+        } finally {
+          refresh();
+        }
+      } else {
+        setMockEntries(sort);
+      }
+    },
+    [live, refresh],
+  );
+
   return {
     live,
     entries: live ? liveEntries : mockEntries,
@@ -207,6 +230,7 @@ export function useVault(): VaultApi {
     addManual,
     remove,
     updateLabels,
+    reorder,
     refresh,
   };
 }

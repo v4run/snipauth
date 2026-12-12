@@ -63,6 +63,7 @@ export const backend = {
   deleteEntry: (id: string) => invoke<void>("delete_entry", { id }),
   updateLabels: (id: string, issuer: string, account: string) =>
     invoke<BackendEntry>("update_labels", { id, issuer, account }),
+  reorderEntries: (ids: string[]) => invoke<void>("reorder_entries", { ids }),
   generateCode: (id: string) => invoke<CodeDto>("generate_code", { id }),
   generateAll: () => invoke<CodeDto[]>("generate_all"),
   decodeUri: (uri: string) => invoke<ParsedDto>("decode_uri", { uri }),

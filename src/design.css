@@ -467,6 +467,57 @@
   background: var(--amber);
 }
 
+/* drag-to-reorder handle (shown on hover / keyboard focus) */
+/* Sits in the row's left padding so it takes no layout space. */
+.grip {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--text-faint);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 6px;
+  transition: opacity 0.12s;
+}
+.card .grip {
+  top: 34px; /* centred on the card's header row */
+}
+.row:hover .grip,
+.card:hover .grip,
+.grip:focus-visible {
+  opacity: 1;
+}
+.grip:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.sa-list.reordering {
+  cursor: grabbing;
+  user-select: none;
+}
+.sa-list.reordering .grip {
+  cursor: grabbing;
+}
+.row.dragging,
+.card.dragging {
+  background: var(--surface-hover);
+  box-shadow: var(--shadow-pop);
+  z-index: 1;
+}
+.row.dragging .grip,
+.card.dragging .grip {
+  opacity: 1;
+  color: var(--text-muted);
+}
+
 /* copied flash */
 .row.copied,
 .card.copied {

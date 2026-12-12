@@ -183,6 +183,17 @@ pub fn update_labels(
     Ok(EntryDto::from(&entry))
 }
 
+/// Persist a new list order (entry ids, top to bottom). The tray's recent
+/// slots follow this order too.
+#[tauri::command]
+pub fn reorder_entries(state: State<AppState>, ids: Vec<String>) -> Result<()> {
+    let mut vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Other("vault lock poisoned".into()))?;
+    vault.reorder(&ids)
+}
+
 #[tauri::command]
 pub fn generate_code(state: State<AppState>, id: String) -> Result<CodeDto> {
     let vault = state

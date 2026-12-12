@@ -114,6 +114,9 @@ export default function App() {
           onDetail={openDetail}
           onCapture={startCapture}
           onMore={() => setView("settings")}
+          onReorder={(ids) =>
+            vault.reorder(ids).catch((e) => console.error("reorder_entries failed", e))
+          }
         />
       )}
       {view === "empty" && <EmptyView theme={theme} onCapture={startCapture} />}
