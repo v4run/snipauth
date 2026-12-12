@@ -20,6 +20,29 @@ brew install --cask v4run/tap/snipauth
 Or download the `.dmg` from
 [Releases](https://github.com/v4run/snipauth/releases).
 
+### Screen Recording permission (macOS)
+
+QR capture needs **Screen Recording** access. Without it, macOS hands the app
+a screenshot of just the wallpaper, so captures fail with "no QR found".
+
+SnipAuth is ad-hoc signed, and macOS ties the grant to that exact build. After
+**every install, upgrade or local rebuild** the old grant stops applying, even
+though System Settings still shows SnipAuth switched on. To grant it again:
+
+1. Quit SnipAuth.
+2. Clear the stale grant:
+
+   ```bash
+   tccutil reset ScreenCapture dev.snipauth.app
+   ```
+
+   Or, in System Settings → Privacy & Security → Screen Recording, select
+   SnipAuth and remove it with **–**. Toggling it off and on is not enough.
+
+3. Open SnipAuth and start a capture. When macOS asks, allow Screen Recording
+   (or add SnipAuth in that same settings pane).
+4. Quit and reopen SnipAuth. macOS only applies the grant after a relaunch.
+
 ## Stack
 
 | Layer         | Tech                                           |
