@@ -17,6 +17,7 @@ export function DetailView({
   onDelete,
   onSaveLabels,
   onCopy,
+  onToggleFavorite,
 }: {
   theme?: Theme;
   entry: UiEntry;
@@ -25,6 +26,7 @@ export function DetailView({
   onDelete: (id: string) => void;
   onSaveLabels: (id: string, issuer: string, account: string) => void;
   onCopy: (text: string) => void;
+  onToggleFavorite: (id: string, favorite: boolean) => void;
 }) {
   const e = entry;
   const [revealed, setRevealed] = useState(false);
@@ -55,6 +57,14 @@ export function DetailView({
       <div className="sa-backbar">
         <button className="sa-back" onClick={onBack}>
           <Icon name="chevL" size={18} /> All codes
+        </button>
+        <button
+          className={"sa-fav" + (e.favorite ? " on" : "")}
+          aria-pressed={e.favorite}
+          title={e.favorite ? "Remove from menu-bar favourites" : "Pin to menu-bar favourites"}
+          onClick={() => onToggleFavorite(e.id, !e.favorite)}
+        >
+          <Icon name="star" size={16} /> {e.favorite ? "Favourite" : "Add to favourites"}
         </button>
       </div>
 

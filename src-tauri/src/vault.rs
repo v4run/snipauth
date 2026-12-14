@@ -32,6 +32,9 @@ pub struct Entry {
     pub algorithm: Algorithm,
     pub digits: u32,
     pub period: u64,
+    /// Pinned to the menu bar. Absent in vaults saved before favourites.
+    #[serde(default)]
+    pub favorite: bool,
 }
 
 impl Entry {
@@ -44,6 +47,7 @@ impl Entry {
             algorithm: p.algorithm,
             digits: p.digits,
             period: p.period,
+            favorite: false,
         }
     }
 }
@@ -105,6 +109,12 @@ impl Vault {
         Ok(updated)
     }
 
+    pub fn set_favorite(&mut self, id: &str, favorite: bool) -> Result<Entry> {
+        let updated = set_favorite_in(&mut self.entries, id, favorite)?;
+        self.save()?;
+        Ok(updated)
+    }
+
     /// Reorder entries to match `ids` (the user's drag order) and persist.
     pub fn reorder(&mut self, ids: &[String]) -> Result<()> {
         apply_order(&mut self.entries, ids);
@@ -120,6 +130,15 @@ impl Vault {
         std::fs::write(&self.path, data)?;
         Ok(())
     }
+}
+
+fn set_favorite_in(entries: &mut [Entry], id: &str, favorite: bool) -> Result<Entry> {
+    let entry = entries
+        .iter_mut()
+        .find(|e| e.id == id)
+        .ok_or_else(|| AppError::NotFound(id.to_string()))?;
+    entry.favorite = favorite;
+    Ok(entry.clone())
 }
 
 /// Put entries in the order `ids` gives. Unknown or repeated ids are ignored,
@@ -235,7 +254,27 @@ mod tests {
             algorithm: Algorithm::Sha1,
             digits: 6,
             period: 30,
+            favorite: false,
         }
+    }
+
+    #[test]
+    fn entries_saved_before_favourites_load_as_not_favourite() {
+        let json = r#"[{"id":"a","issuer":"A","account":"","secret":"JBSWY3DPEHPK3PXP",
+            "algorithm":"SHA1","digits":6,"period":30}]"#;
+        let list: Vec<Entry> = serde_json::from_str(json).unwrap();
+        assert!(!list[0].favorite);
+    }
+
+    #[test]
+    fn set_favorite_flags_only_that_entry() {
+        let mut list = vec![entry("a"), entry("b")];
+        assert!(set_favorite_in(&mut list, "b", true).is_ok());
+        assert_eq!(
+            list.iter().map(|e| e.favorite).collect::<Vec<_>>(),
+            [false, true]
+        );
+        assert!(set_favorite_in(&mut list, "zz", true).is_err());
     }
 
     fn ids(entries: &[Entry]) -> Vec<&str> {

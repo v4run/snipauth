@@ -26,7 +26,8 @@ export type IconName =
   | "shield"
   | "moon"
   | "more"
-  | "grip";
+  | "grip"
+  | "star";
 
 const PATHS: Record<IconName, JSX.Element> = {
   search: (
@@ -160,6 +161,11 @@ const PATHS: Record<IconName, JSX.Element> = {
       <circle cx="5" cy="12" r="1.4" />
       <circle cx="12" cy="12" r="1.4" />
       <circle cx="19" cy="12" r="1.4" />
+    </>
+  ),
+  star: (
+    <>
+      <path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8L12 3.8Z" />
     </>
   ),
   grip: (

@@ -518,6 +518,46 @@
   color: var(--text-muted);
 }
 
+/* favourite (menu-bar pin) toggle in the detail back bar */
+.sa-fav {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 0.12s,
+    border-color 0.12s,
+    background 0.12s;
+}
+.sa-fav:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.sa-fav.on {
+  color: #f5b400;
+  border-color: rgba(245, 180, 0, 0.35);
+  background: rgba(245, 180, 0, 0.1);
+}
+.sa-fav.on svg,
+.fav-mark svg {
+  fill: currentColor;
+}
+.fav-mark {
+  display: inline-flex;
+  vertical-align: 1px;
+  margin-left: 5px;
+  color: #f5b400;
+}
+
 /* copied flash */
 .row.copied,
 .card.copied {

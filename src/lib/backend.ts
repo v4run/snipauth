@@ -20,6 +20,7 @@ export interface BackendEntry {
   algorithm: Algorithm;
   digits: number;
   period: number;
+  favorite: boolean;
 }
 
 /** Live code for an entry (mirrors commands::CodeDto). */
@@ -63,6 +64,8 @@ export const backend = {
   deleteEntry: (id: string) => invoke<void>("delete_entry", { id }),
   updateLabels: (id: string, issuer: string, account: string) =>
     invoke<BackendEntry>("update_labels", { id, issuer, account }),
+  setFavorite: (id: string, favorite: boolean) =>
+    invoke<BackendEntry>("set_favorite", { id, favorite }),
   reorderEntries: (ids: string[]) => invoke<void>("reorder_entries", { ids }),
   generateCode: (id: string) => invoke<CodeDto>("generate_code", { id }),
   generateAll: () => invoke<CodeDto[]>("generate_all"),

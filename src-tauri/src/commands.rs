@@ -20,16 +20,11 @@ use crate::otpauth;
 use crate::totp::{self, Algorithm};
 use crate::vault::{Entry, Vault};
 
-/// Number of recent-code slots shown in the tray menu.
-pub const RECENT_SLOTS: usize = 3;
-
 pub struct AppState {
     pub vault: Mutex<Vault>,
     pub settings_path: std::path::PathBuf,
     /// Per-monitor frames captured when a frozen-mode overlay opens.
     pub frozen: Mutex<Vec<MonitorShot>>,
-    /// Entry id currently shown in each tray recent slot (for click-to-copy).
-    pub tray_recent_ids: Mutex<Vec<Option<String>>>,
     /// Whether the main window was visible when capture started, so we only
     /// restore it on cancel/finish if it was open to begin with.
     pub main_was_visible: AtomicBool,
@@ -45,6 +40,7 @@ pub struct EntryDto {
     pub algorithm: String,
     pub digits: u32,
     pub period: u64,
+    pub favorite: bool,
 }
 
 impl From<&Entry> for EntryDto {
@@ -57,6 +53,7 @@ impl From<&Entry> for EntryDto {
             algorithm: e.algorithm.as_str().to_string(),
             digits: e.digits,
             period: e.period,
+            favorite: e.favorite,
         }
     }
 }
@@ -180,6 +177,17 @@ pub fn update_labels(
         .lock()
         .map_err(|_| AppError::Other("vault lock poisoned".into()))?;
     let entry = vault.update_labels(&id, issuer, account)?;
+    Ok(EntryDto::from(&entry))
+}
+
+/// Mark or unmark an entry as a favourite (pinned to the menu bar).
+#[tauri::command]
+pub fn set_favorite(state: State<AppState>, id: String, favorite: bool) -> Result<EntryDto> {
+    let mut vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Other("vault lock poisoned".into()))?;
+    let entry = vault.set_favorite(&id, favorite)?;
     Ok(EntryDto::from(&entry))
 }
 
@@ -367,46 +375,43 @@ pub fn copy_code(app: AppHandle, state: State<AppState>, text: String) -> Result
     clipboard_copy(&app, &settings, text)
 }
 
-/// Labels (and entry ids) for the tray's recent-code slots, padded to
-/// RECENT_SLOTS. Computed fresh each tick so the codes stay live.
-pub fn tray_recents(app: &AppHandle) -> Vec<(String, Option<String>)> {
-    let now = now_secs();
-    let mut out: Vec<(String, Option<String>)> = Vec::new();
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(vault) = state.vault.lock() {
-            for e in vault.entries().iter().take(RECENT_SLOTS) {
-                let label = match code_for(e, now) {
-                    Ok(c) => format!("{}\t{}", e.issuer, c.display),
-                    Err(_) => format!("{}\t——————", e.issuer),
-                };
-                out.push((label, Some(e.id.clone())));
-            }
-        }
-    }
-    while out.len() < RECENT_SLOTS {
-        out.push(("No codes yet".to_string(), None));
-    }
-    out
+/// (entry id, "Issuer\tcode") for each favourite, in list order.
+fn favourite_items(entries: &[Entry], now: u64) -> Vec<(String, String)> {
+    entries
+        .iter()
+        .filter(|e| e.favorite)
+        .map(|e| {
+            let label = match code_for(e, now) {
+                Ok(c) => format!("{}\t{}", e.issuer, c.display),
+                Err(_) => format!("{}\t——————", e.issuer),
+            };
+            (e.id.clone(), label)
+        })
+        .collect()
 }
 
-/// Copy the current code for the entry in tray recent slot `idx`.
-pub fn copy_recent(app: &AppHandle, idx: usize) {
+/// The tray's favourite rows, computed fresh each tick so the codes stay live.
+pub fn tray_favourites(app: &AppHandle) -> Vec<(String, String)> {
+    app.try_state::<AppState>()
+        .and_then(|s| {
+            s.vault
+                .lock()
+                .ok()
+                .map(|v| favourite_items(v.entries(), now_secs()))
+        })
+        .unwrap_or_default()
+}
+
+/// Copy the current code for entry `id` (a tray favourite click).
+pub fn copy_entry_code(app: &AppHandle, id: &str) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    let id = state
-        .tray_recent_ids
-        .lock()
-        .ok()
-        .and_then(|v| v.get(idx).cloned().flatten());
-    let Some(id) = id else { return };
-
-    let now = now_secs();
     let code = state
         .vault
         .lock()
         .ok()
-        .and_then(|v| v.get(&id).and_then(|e| code_for(e, now).ok()))
+        .and_then(|v| v.get(id).and_then(|e| code_for(e, now_secs()).ok()))
         .map(|c| c.code);
     if let Some(code) = code {
         let settings = read_settings(&state.settings_path);
@@ -642,5 +647,33 @@ pub fn show_and_navigate(app: &AppHandle, view: &str) {
         let _ = main.show();
         let _ = main.set_focus();
         let _ = main.emit("navigate", view.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: &str, favorite: bool) -> Entry {
+        Entry {
+            id: id.into(),
+            issuer: id.to_uppercase(),
+            account: String::new(),
+            secret: "JBSWY3DPEHPK3PXP".into(),
+            algorithm: Algorithm::Sha1,
+            digits: 6,
+            period: 30,
+            favorite,
+        }
+    }
+
+    #[test]
+    fn tray_favourites_lists_only_favourites_in_list_order() {
+        let list = [entry("a", false), entry("c", true), entry("b", true)];
+        let favs = favourite_items(&list, 59);
+        let ids: Vec<_> = favs.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["c", "b"]);
+        let code = code_for(&list[1], 59).unwrap();
+        assert_eq!(favs[0].1, format!("C\t{}", code.display));
     }
 }

@@ -22,7 +22,7 @@ export function TrayView({
   onManual?: () => void;
   onSettings?: () => void;
 }) {
-  const recents = entries.slice(0, 3);
+  const favourites = entries.filter((e) => e.favorite);
   return (
     <div className="tray-scene">
       <div className="tray-menubar">
@@ -66,8 +66,13 @@ export function TrayView({
         </button>
 
         <div className="tray-sep" />
-        <div className="tray-mini-label">Recent codes</div>
-        {recents.map((e) => {
+        <div className="tray-mini-label">Favourites</div>
+        {favourites.length === 0 && (
+          <div className="tray-mini-label" style={{ textTransform: "none", letterSpacing: 0 }}>
+            Star a code to pin it here
+          </div>
+        )}
+        {favourites.map((e) => {
           const t = codeOf(e.id);
           return (
             <div className="tray-recent" key={e.id}>

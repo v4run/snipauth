@@ -17,7 +17,7 @@ export function ManualAddView({
   theme?: Theme;
   onBack: () => void;
   onAddUri: (uri: string) => void;
-  onAddManual: (e: Omit<UiEntry, "id">) => void;
+  onAddManual: (e: Omit<UiEntry, "id" | "favorite">) => void;
 }) {
   const [mode, setMode] = useState<Mode>("uri");
   const [adv, setAdv] = useState(false);

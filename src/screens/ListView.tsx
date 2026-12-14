@@ -37,7 +37,14 @@ function CompactRow({
       {handle}
       <Badge issuer={e.issuer} className="sm" />
       <div className="meta">
-        <div className="issuer">{e.issuer}</div>
+        <div className="issuer">
+          {e.issuer}
+          {e.favorite && (
+            <span className="fav-mark" title="Pinned to the menu bar">
+              <Icon name="star" size={11} />
+            </span>
+          )}
+        </div>
         <div className="account">{e.account}</div>
       </div>
       {copied ? (
@@ -94,7 +101,14 @@ function RoomyCard({
         {handle}
         <Badge issuer={e.issuer} />
         <div className="meta">
-          <div className="issuer">{e.issuer}</div>
+          <div className="issuer">
+            {e.issuer}
+            {e.favorite && (
+              <span className="fav-mark" title="Pinned to the menu bar">
+                <Icon name="star" size={11} />
+              </span>
+            )}
+          </div>
           <div className="account">{e.account}</div>
         </div>
         <span

@@ -7,16 +7,16 @@ mod otpauth;
 mod totp;
 mod vault;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, Wry,
+    AppHandle, Manager, Wry,
 };
 
-use commands::{AppState, RECENT_SLOTS};
+use commands::AppState;
 use vault::Vault;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -61,7 +61,6 @@ pub fn run() {
                 vault: Mutex::new(vault),
                 settings_path: settings_path.clone(),
                 frozen: Mutex::new(Vec::new()),
-                tray_recent_ids: Mutex::new(vec![None; RECENT_SLOTS]),
                 main_was_visible: std::sync::atomic::AtomicBool::new(false),
             });
 
@@ -76,20 +75,11 @@ pub fn run() {
                 let _ = app.global_shortcut().register(hotkey);
             }
 
-            // Tray recent-code slots (live text updated by the ticker below).
-            let recent_items: Vec<MenuItem<Wry>> = (0..RECENT_SLOTS)
-                .map(|i| {
-                    MenuItem::with_id(
-                        app,
-                        format!("recent-{i}"),
-                        "No codes yet",
-                        false,
-                        None::<&str>,
-                    )
-                })
-                .collect::<tauri::Result<Vec<_>>>()?;
-            build_tray(app.handle(), &recent_items)?;
-            spawn_tray_ticker(app.handle().clone(), recent_items);
+            // Tray menu with the favourites pinned (kept live by the ticker).
+            let favs = commands::tray_favourites(app.handle());
+            let (menu, fav_items) = build_menu(app.handle(), &favs)?;
+            build_tray(app.handle(), &menu)?;
+            spawn_tray_ticker(app.handle().clone(), fav_items);
 
             // "Start in tray": launch hidden if the user enabled it.
             if commands::read_settings(&settings_path).start_in_tray {
@@ -106,6 +96,7 @@ pub fn run() {
             commands::delete_entry,
             commands::update_labels,
             commands::reorder_entries,
+            commands::set_favorite,
             commands::generate_code,
             commands::generate_all,
             commands::decode_uri,
@@ -123,8 +114,16 @@ pub fn run() {
         .expect("error while running SnipAuth");
 }
 
-/// Build the system tray icon + menu (Capture / recent codes / actions / Quit).
-fn build_tray(app: &tauri::AppHandle, recent_items: &[MenuItem<Wry>]) -> tauri::Result<()> {
+const TRAY_ID: &str = "main";
+/// Menu ids of favourite rows are this prefix + the entry id.
+const FAV_PREFIX: &str = "fav:";
+
+/// (entry id, menu row) for each favourite currently in the tray menu.
+type FavItems = Vec<(String, MenuItem<Wry>)>;
+
+/// Build the tray menu: Capture / Favourites / actions / Quit. `favs` is
+/// (entry id, "Issuer\tcode") from `commands::tray_favourites`.
+fn build_menu(app: &AppHandle, favs: &[(String, String)]) -> tauri::Result<(Menu<Wry>, FavItems)> {
     let capture_i = MenuItem::with_id(
         app,
         "capture",
@@ -132,28 +131,53 @@ fn build_tray(app: &tauri::AppHandle, recent_items: &[MenuItem<Wry>]) -> tauri::
         true,
         Some("CmdOrCtrl+Shift+9"),
     )?;
-    let recent_label = MenuItem::with_id(app, "recent-label", "Recent codes", false, None::<&str>)?;
+    let fav_label = MenuItem::with_id(app, "fav-label", "Favourites", false, None::<&str>)?;
+    let fav_items = favs
+        .iter()
+        .map(|(id, label)| {
+            let item =
+                MenuItem::with_id(app, format!("{FAV_PREFIX}{id}"), label, true, None::<&str>)?;
+            Ok((id.clone(), item))
+        })
+        .collect::<tauri::Result<FavItems>>()?;
+    let empty = MenuItem::with_id(
+        app,
+        "fav-empty",
+        "Star a code to pin it here",
+        false,
+        None::<&str>,
+    )?;
     let open_i = MenuItem::with_id(app, "open", "Open SnipAuth", true, None::<&str>)?;
     let manual_i = MenuItem::with_id(app, "manual", "Add code manually", true, None::<&str>)?;
     let settings_i = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "Quit SnipAuth", true, Some("CmdOrCtrl+Q"))?;
-
-    let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![&capture_i, &recent_label];
-    for it in recent_items {
-        items.push(it);
-    }
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    items.push(&sep1);
-    items.push(&open_i);
-    items.push(&manual_i);
-    items.push(&settings_i);
-    items.push(&sep2);
-    items.push(&quit_i);
-    let menu = Menu::with_items(app, &items)?;
 
-    let mut tray = TrayIconBuilder::new()
-        .menu(&menu)
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![&capture_i, &fav_label];
+    if fav_items.is_empty() {
+        items.push(&empty);
+    }
+    for (_, it) in &fav_items {
+        items.push(it);
+    }
+    items.extend([
+        &sep1 as &dyn tauri::menu::IsMenuItem<Wry>,
+        &open_i,
+        &manual_i,
+        &settings_i,
+        &sep2,
+        &quit_i,
+    ]);
+    let menu = Menu::with_items(app, &items)?;
+    Ok((menu, fav_items))
+}
+
+/// Create the menu-bar icon. Left click opens the window; right click (or
+/// Control-click) shows the menu.
+fn build_tray(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
+        .menu(menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
@@ -166,11 +190,8 @@ fn build_tray(app: &tauri::AppHandle, recent_items: &[MenuItem<Wry>]) -> tauri::
                 "settings" => commands::show_and_navigate(app, "settings"),
                 "quit" => app.exit(0),
                 _ => {
-                    if let Some(idx) = id
-                        .strip_prefix("recent-")
-                        .and_then(|n| n.parse::<usize>().ok())
-                    {
-                        commands::copy_recent(app, idx);
+                    if let Some(entry_id) = id.strip_prefix(FAV_PREFIX) {
+                        commands::copy_entry_code(app, entry_id);
                     }
                 }
             }
@@ -191,31 +212,34 @@ fn build_tray(app: &tauri::AppHandle, recent_items: &[MenuItem<Wry>]) -> tauri::
         env!("CARGO_MANIFEST_DIR"),
         "/icons/tray-template.png"
     )))?;
-    tray = tray.icon(tray_icon).icon_as_template(true);
+    tray = tray.icon_templated(tray_icon);
     tray.build(app)?;
     Ok(())
 }
 
-/// Update the tray's recent-code slots once a second (menu mutation happens on
-/// the main thread; only plain data crosses the thread boundary).
-fn spawn_tray_ticker(app: tauri::AppHandle, recent_items: Vec<MenuItem<Wry>>) {
+/// Once a second, refresh the favourites' codes in the tray menu, rebuilding
+/// the menu when the set or order of favourites changed. Menu work happens on
+/// the main thread; only plain data crosses the thread boundary.
+fn spawn_tray_ticker(app: AppHandle, initial: FavItems) {
+    let current = Arc::new(Mutex::new(initial));
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(1));
-        let recents = commands::tray_recents(&app);
-
-        // Persist slot -> entry id mapping for click-to-copy.
-        if let Some(state) = app.try_state::<AppState>() {
-            if let Ok(mut ids) = state.tray_recent_ids.lock() {
-                *ids = recents.iter().map(|(_, id)| id.clone()).collect();
-            }
-        }
-
-        let items = recent_items.clone();
+        let favs = commands::tray_favourites(&app);
+        let current = current.clone();
+        let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
-            for (i, item) in items.iter().enumerate() {
-                if let Some((text, id)) = recents.get(i) {
-                    let _ = item.set_text(text);
-                    let _ = item.set_enabled(id.is_some());
+            let Ok(mut cur) = current.lock() else { return };
+            let same_ids =
+                cur.len() == favs.len() && cur.iter().zip(&favs).all(|((a, _), (b, _))| a == b);
+            if same_ids {
+                for ((_, item), (_, label)) in cur.iter().zip(&favs) {
+                    let _ = item.set_text(label);
+                }
+            } else if let Ok((menu, items)) = build_menu(&handle, &favs) {
+                if let Some(tray) = handle.tray_by_id(TRAY_ID) {
+                    if tray.set_menu(Some(menu)).is_ok() {
+                        *cur = items;
+                    }
                 }
             }
         });

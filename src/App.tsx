@@ -127,6 +127,9 @@ export default function App() {
             entry={selected}
             code={vault.codeOf(selected.id)}
             onBack={() => setView("list")}
+            onToggleFavorite={(id, fav) =>
+              vault.setFavorite(id, fav).catch((e) => console.error("set_favorite failed", e))
+            }
             onDelete={(id) => {
               vault.remove(id);
               setView("list");

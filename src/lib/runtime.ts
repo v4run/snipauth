@@ -19,6 +19,8 @@ export interface UiEntry {
   algorithm: Algorithm;
   digits: number;
   period: number;
+  /** Pinned to the menu bar. */
+  favorite: boolean;
 }
 
 export interface UiCode {
@@ -33,11 +35,12 @@ export interface VaultApi {
   entries: UiEntry[];
   codeOf: (id: string) => UiCode;
   addUri: (uri: string) => Promise<void>;
-  addManual: (e: UiEntry) => Promise<void>;
+  addManual: (e: Omit<UiEntry, "favorite">) => Promise<void>;
   remove: (id: string) => Promise<void>;
   updateLabels: (id: string, issuer: string, account: string) => Promise<void>;
   /** Persist a new top-to-bottom order of entry ids. */
   reorder: (ids: string[]) => Promise<void>;
+  setFavorite: (id: string, favorite: boolean) => Promise<void>;
   refresh: () => void;
 }
 
@@ -53,6 +56,7 @@ const MOCK_ENTRIES: UiEntry[] = ENTRIES.map((e) => ({
   algorithm: e.algo,
   digits: e.digits,
   period: e.period,
+  favorite: e.id === "gh" || e.id === "aws", // preview: a couple pinned
 }));
 
 function toUi(e: BackendEntry): UiEntry {
@@ -64,6 +68,7 @@ function toUi(e: BackendEntry): UiEntry {
     algorithm: e.algorithm,
     digits: e.digits,
     period: e.period,
+    favorite: e.favorite,
   };
 }
 
@@ -161,7 +166,7 @@ export function useVault(): VaultApi {
   );
 
   const addManual = useCallback(
-    async (e: UiEntry) => {
+    async (e: Omit<UiEntry, "favorite">) => {
       if (live) {
         await backend.addManual({
           issuer: e.issuer,
@@ -222,6 +227,23 @@ export function useVault(): VaultApi {
     [live, refresh],
   );
 
+  const setFavorite = useCallback(
+    async (id: string, favorite: boolean) => {
+      const flip = (list: UiEntry[]) => list.map((e) => (e.id === id ? { ...e, favorite } : e));
+      if (live) {
+        setLiveEntries(flip); // optimistic, so the star responds immediately
+        try {
+          await backend.setFavorite(id, favorite);
+        } finally {
+          refresh();
+        }
+      } else {
+        setMockEntries(flip);
+      }
+    },
+    [live, refresh],
+  );
+
   return {
     live,
     entries: live ? liveEntries : mockEntries,
@@ -231,6 +253,7 @@ export function useVault(): VaultApi {
     remove,
     updateLabels,
     reorder,
+    setFavorite,
     refresh,
   };
 }
