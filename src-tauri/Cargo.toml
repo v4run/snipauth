@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Cross-platform desktop TOTP authenticator with screen-region QR capture"
 authors = ["Varun Vasan V"]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.92"
 
 [lib]
 name = "snipauth_lib"
